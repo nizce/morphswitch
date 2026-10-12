@@ -1,0 +1,552 @@
+/*
+ * main.c -- MorphSwitch: commodity setup, screen polling, switching
+ *
+ * Everything runs in the main task. Polling uses a timer.device
+ * request on the same Wait() as the commodity and window ports, so
+ * there is no subtask, no shared global and no hand-rolled signal
+ * numbers (the original's bits 8-11 overlap SIGB_DOS, which every DOS
+ * call in a process uses).
+ *
+ * Switching model:
+ *   display  - debounced state of the front screen (RTG or native)
+ *   wanted   - the input the Morph4K should show
+ *   current  - the input we last successfully told it to show
+ * Screen changes set `wanted` when auto-switch is on; hotkeys and
+ * buttons set it directly. Whenever wanted != current a request is
+ * made, and failed requests are retried from the poll timer, which
+ * also covers "Roadshow isn't up yet" at boot.
+ *
+ * Build: m68k-amigaos-gcc -O2 -m68030 -msoft-float -noixemul
+ *        -o MorphSwitch main.c http.c rtg.c gui.c config.c -lamiga
+ */
+
+#include <exec/types.h>
+#include <exec/io.h>
+#include <exec/ports.h>
+#include <devices/timer.h>
+#include <dos/dos.h>
+#include <intuition/intuition.h>
+#include <intuition/intuitionbase.h>
+#include <libraries/commodities.h>
+#include <workbench/startup.h>
+
+#include <proto/exec.h>
+#include <proto/dos.h>
+#include <proto/intuition.h>
+#include <proto/graphics.h>
+#include <proto/gadtools.h>
+#include <proto/commodities.h>
+#include <proto/icon.h>
+#include <proto/Picasso96.h>
+#include <clib/alib_protos.h>
+
+#include <string.h>
+#include <stdio.h>
+
+#include "MorphSwitch.h"
+
+static const char verstr[] __attribute__((used)) =
+    "$VER: MorphSwitch " MS_VERSTRING " (" MS_DATE ")";
+
+/* Library bases. Types follow the proto headers of this toolchain
+   (proto/graphics.h wants struct GfxBase *, not struct Library *). */
+struct IntuitionBase *IntuitionBase = NULL;
+struct GfxBase       *GfxBase       = NULL;
+struct Library       *GadToolsBase  = NULL;
+struct Library       *CxBase        = NULL;
+struct Library       *IconBase      = NULL;
+struct Library       *P96Base       = NULL;
+
+static struct MorphSwitch ms;
+
+/* ------------------------------------------------------------------ */
+
+static void ShowError(const char *text)
+{
+    struct EasyStruct es;
+
+    if (IntuitionBase)
+    {
+        memset(&es, 0, sizeof(es));
+        es.es_StructSize   = sizeof(es);
+        es.es_Title        = (STRPTR)"MorphSwitch";
+        es.es_TextFormat   = (STRPTR)text;
+        es.es_GadgetFormat = (STRPTR)"OK";
+        EasyRequestArgs(NULL, &es, NULL, NULL);
+    }
+    else if (Output())
+    {
+        Printf((CONST_STRPTR)"MorphSwitch: %s\n", (ULONG)text);
+    }
+}
+
+static void SetStatus(struct MorphSwitch *ms, const char *text)
+{
+    strncpy(ms->statusText, text, MAX_STATUS_LEN - 1);
+    ms->statusText[MAX_STATUS_LEN - 1] = '\0';
+}
+
+/* ------------------------------------------------------------------ */
+/* Libraries                                                           */
+
+static BOOL OpenLibraries(void)
+{
+    IntuitionBase = (struct IntuitionBase *)OpenLibrary("intuition.library", 37);
+    GfxBase       = (struct GfxBase *)OpenLibrary("graphics.library", 37);
+    GadToolsBase  = OpenLibrary("gadtools.library", 37);
+    CxBase        = OpenLibrary("commodities.library", 37);
+
+    if (!IntuitionBase || !GfxBase || !GadToolsBase || !CxBase)
+    {
+        ShowError("MorphSwitch needs AmigaOS 2.04 or later\n"
+                  "(intuition, graphics, gadtools, commodities V37).");
+        return FALSE;
+    }
+
+    /* Optional: tooltypes when started from Workbench */
+    IconBase = OpenLibrary("icon.library", 36);
+
+    /* Optional: without it RTG detection uses the monitor-ID fallback */
+    P96Base = OpenLibrary("Picasso96API.library", 2);
+
+    return TRUE;
+}
+
+static void CloseLibraries(void)
+{
+    if (P96Base)       CloseLibrary(P96Base);
+    if (IconBase)      CloseLibrary(IconBase);
+    if (CxBase)        CloseLibrary(CxBase);
+    if (GadToolsBase)  CloseLibrary(GadToolsBase);
+    if (GfxBase)       CloseLibrary((struct Library *)GfxBase);
+    if (IntuitionBase) CloseLibrary((struct Library *)IntuitionBase);
+    P96Base = IconBase = CxBase = GadToolsBase = NULL;
+    GfxBase = NULL;
+    IntuitionBase = NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* Poll timer                                                          */
+
+static BOOL OpenTimer(struct MorphSwitch *ms)
+{
+    ms->timerPort = CreateMsgPort();
+    if (!ms->timerPort)
+        return FALSE;
+
+    ms->timerReq = (struct timerequest *)
+        CreateIORequest(ms->timerPort, sizeof(struct timerequest));
+    if (!ms->timerReq)
+        return FALSE;
+
+    if (OpenDevice(TIMERNAME, UNIT_VBLANK, (struct IORequest *)ms->timerReq, 0) != 0)
+    {
+        DeleteIORequest((struct IORequest *)ms->timerReq);
+        ms->timerReq = NULL;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static void StartTimer(struct MorphSwitch *ms)
+{
+    if (ms->timerPending)
+        return;
+    ms->timerReq->tr_node.io_Command = TR_ADDREQUEST;
+    ms->timerReq->tr_time.tv_secs    = 0;
+    ms->timerReq->tr_time.tv_micro   = POLL_MICROS;
+    SendIO((struct IORequest *)ms->timerReq);
+    ms->timerPending = TRUE;
+}
+
+static void CloseTimer(struct MorphSwitch *ms)
+{
+    if (ms->timerReq)
+    {
+        if (ms->timerPending)
+        {
+            AbortIO((struct IORequest *)ms->timerReq);
+            WaitIO((struct IORequest *)ms->timerReq);
+            ms->timerPending = FALSE;
+        }
+        CloseDevice((struct IORequest *)ms->timerReq);
+        DeleteIORequest((struct IORequest *)ms->timerReq);
+        ms->timerReq = NULL;
+    }
+    if (ms->timerPort)
+    {
+        DeleteMsgPort(ms->timerPort);
+        ms->timerPort = NULL;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Commodity                                                           */
+
+static BOOL AddHotkey(struct MorphSwitch *ms, const char *desc, LONG id, const char *what)
+{
+    CxObj *hk;
+    char   msg[160];
+
+    hk = HotKey((STRPTR)desc, ms->cxPort, id);
+    if (!hk || CxObjError(hk))
+    {
+        if (hk)
+            DeleteCxObjAll(hk);
+        sprintf(msg, "Bad %s hotkey in MorphSwitch.prefs:\n\"%s\"\n\n"
+                     "Continuing without it.", what, desc);
+        ShowError(msg);
+        return FALSE;
+    }
+    AttachCxObj(ms->broker, hk);
+    return TRUE;
+}
+
+static BOOL SetupCommodity(struct MorphSwitch *ms, LONG priority, BOOL *duplicate)
+{
+    struct NewBroker nb;
+    LONG             error = 0;
+
+    *duplicate = FALSE;
+
+    ms->cxPort = CreateMsgPort();
+    if (!ms->cxPort)
+        return FALSE;
+
+    memset(&nb, 0, sizeof(nb));
+    nb.nb_Version = NB_VERSION;
+    nb.nb_Name    = (STRPTR)CX_NAME;
+    nb.nb_Title   = (STRPTR)CX_TITLE;
+    nb.nb_Descr   = (STRPTR)CX_DESCR;
+    nb.nb_Unique  = NBU_UNIQUE | NBU_NOTIFY;
+    nb.nb_Flags   = COF_SHOW_HIDE;
+    nb.nb_Pri     = priority;
+    nb.nb_Port    = ms->cxPort;
+
+    ms->broker = CxBroker(&nb, &error);
+    if (!ms->broker)
+    {
+        /* Another MorphSwitch is running; it was told to show itself */
+        *duplicate = (error == CBERR_DUP);
+        return FALSE;
+    }
+
+    AddHotkey(ms, ms->cfg.hotkeyRTG,    HK_RTG,    "HDMI");
+    AddHotkey(ms, ms->cfg.hotkeyNative, HK_NATIVE, "Port A");
+    AddHotkey(ms, ms->cfg.hotkeyShow,   HK_SHOW,   "window");
+
+    ActivateCxObj(ms->broker, 1L);
+    ms->cxActive = TRUE;
+    return TRUE;
+}
+
+static void CleanupCommodity(struct MorphSwitch *ms)
+{
+    struct Message *msg;
+
+    if (ms->broker)
+    {
+        DeleteCxObjAll(ms->broker);
+        ms->broker = NULL;
+    }
+    if (ms->cxPort)
+    {
+        while ((msg = GetMsg(ms->cxPort)))
+            ReplyMsg(msg);
+        DeleteMsgPort(ms->cxPort);
+        ms->cxPort = NULL;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Switching                                                           */
+
+static void TrySwitch(struct MorphSwitch *ms)
+{
+    LONG rc;
+
+    rc = HTTP_SwitchInput(&ms->cfg, ms->wanted, ms->statusText, MAX_STATUS_LEN);
+    if (rc == HTTP_OK)
+    {
+        ms->current        = ms->wanted;
+        ms->retriesLeft    = 0;
+        ms->retryCountdown = 0;
+    }
+    else
+    {
+        ms->retryCountdown = RETRY_POLLS;
+        /* A missing stack costs nothing to retry; connect timeouts do */
+        if (rc != HTTP_NOSTACK && ms->retriesLeft > 0)
+            ms->retriesLeft--;
+    }
+    GUI_Update(ms);
+}
+
+static void Want(struct MorphSwitch *ms, LONG input)
+{
+    ms->wanted         = input;
+    ms->retriesLeft    = RETRY_LIMIT;
+    ms->retryCountdown = 0;
+}
+
+/* Hotkey or button: always obeyed, regardless of auto-switch */
+void Switch_Request(struct MorphSwitch *ms, LONG input)
+{
+    Want(ms, input);
+    TrySwitch(ms);
+}
+
+/* Automatic: follow the display state if we are allowed to */
+static void FollowDisplay(struct MorphSwitch *ms)
+{
+    if (ms->display == INPUT_UNKNOWN || !ms->autoEnabled || !ms->cxActive)
+        return;
+    Want(ms, ms->display);
+    if (ms->current != ms->wanted)
+        TrySwitch(ms);
+}
+
+void Switch_SetAuto(struct MorphSwitch *ms, BOOL enabled)
+{
+    ms->autoEnabled = enabled;
+    if (ms->cfg.autoSwitch != (LONG)enabled)
+    {
+        ms->cfg.autoSwitch = enabled;
+        Config_Save(&ms->cfg);
+    }
+    SetStatus(ms, enabled ? "Auto-switch on" : "Auto-switch off");
+    FollowDisplay(ms);
+    GUI_Update(ms);
+}
+
+static void Poll(struct MorphSwitch *ms)
+{
+    LONG now = RTG_FrontScreenInput();
+
+    /* Debounce: a new state has to be seen on N consecutive polls */
+    if (now != INPUT_UNKNOWN && now != ms->display)
+    {
+        if (now != ms->candidate)
+        {
+            ms->candidate      = now;
+            ms->candidateCount = 1;
+        }
+        else
+        {
+            ms->candidateCount++;
+        }
+
+        if (ms->candidateCount >= ms->debouncePolls)
+        {
+            ms->display        = now;
+            ms->candidate      = INPUT_UNKNOWN;
+            ms->candidateCount = 0;
+            GUI_Update(ms);
+            FollowDisplay(ms);
+        }
+    }
+    else
+    {
+        ms->candidate      = INPUT_UNKNOWN;
+        ms->candidateCount = 0;
+    }
+
+    if (!ms->autoEnabled || !ms->cxActive)
+        return;
+
+    /* Retry a switch that hasn't gone through yet */
+    if (ms->retriesLeft > 0 &&
+        ms->wanted != INPUT_UNKNOWN && ms->wanted != ms->current)
+    {
+        if (ms->retryCountdown > 0)
+            ms->retryCountdown--;
+        else
+            TrySwitch(ms);
+        return;
+    }
+
+    /* Re-assert the wanted input periodically. MorphSwitch only knows
+       what it last told the Morph4K, and MorphCmd (or the device's own
+       remote) can change it behind our back -- after which nothing here
+       looks wrong and the monitor stays on the wrong input. Re-sending
+       costs one request and is a no-op if it is already right. */
+    if (ms->reassertPolls > 0 && ms->wanted != INPUT_UNKNOWN)
+    {
+        if (--ms->reassertCountdown <= 0)
+        {
+            ms->reassertCountdown = ms->reassertPolls;
+            TrySwitch(ms);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Event loop                                                          */
+
+static void HandleCxMessages(struct MorphSwitch *ms)
+{
+    CxMsg *cxm;
+    ULONG  type;
+    LONG   id;
+
+    while ((cxm = (CxMsg *)GetMsg(ms->cxPort)))
+    {
+        type = CxMsgType(cxm);
+        id   = CxMsgID(cxm);
+        ReplyMsg((struct Message *)cxm);
+
+        if (type == CXM_IEVENT)
+        {
+            switch (id)
+            {
+                case HK_RTG:    Switch_Request(ms, INPUT_RTG);    break;
+                case HK_NATIVE: Switch_Request(ms, INPUT_NATIVE); break;
+                case HK_SHOW:
+                    if (ms->win) GUI_Close(ms);
+                    else         GUI_Open(ms);
+                    break;
+            }
+        }
+        else if (type == CXM_COMMAND)
+        {
+            switch (id)
+            {
+                case CXCMD_DISABLE:
+                    ActivateCxObj(ms->broker, 0L);
+                    ms->cxActive = FALSE;
+                    SetStatus(ms, "Disabled from Exchange");
+                    GUI_Update(ms);
+                    break;
+                case CXCMD_ENABLE:
+                    ActivateCxObj(ms->broker, 1L);
+                    ms->cxActive = TRUE;
+                    SetStatus(ms, "Enabled");
+                    FollowDisplay(ms);
+                    GUI_Update(ms);
+                    break;
+                case CXCMD_APPEAR:
+                case CXCMD_UNIQUE:
+                    GUI_Open(ms);
+                    break;
+                case CXCMD_DISAPPEAR:
+                    GUI_Close(ms);
+                    break;
+                case CXCMD_KILL:
+                    ms->running = FALSE;
+                    break;
+            }
+        }
+    }
+}
+
+static void MainLoop(struct MorphSwitch *ms)
+{
+    ULONG cxSig    = 1L << ms->cxPort->mp_SigBit;
+    ULONG timerSig = 1L << ms->timerPort->mp_SigBit;
+    ULONG winSig, sigs;
+
+    StartTimer(ms);
+
+    while (ms->running)
+    {
+        winSig = ms->win ? (1L << ms->win->UserPort->mp_SigBit) : 0;
+        sigs   = Wait(cxSig | timerSig | winSig | SIGBREAKF_CTRL_C);
+
+        if (sigs & SIGBREAKF_CTRL_C)
+            ms->running = FALSE;
+
+        if (sigs & cxSig)
+            HandleCxMessages(ms);
+
+        if ((sigs & winSig) && ms->win)
+            GUI_HandleIDCMP(ms);
+
+        if (sigs & timerSig)
+        {
+            if (GetMsg(ms->timerPort))
+            {
+                ms->timerPending = FALSE;
+                if (ms->running)
+                {
+                    Poll(ms);
+                    StartTimer(ms);
+                }
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+
+int main(int argc, char **argv)
+{
+    STRPTR *ttypes   = NULL;
+    BOOL    popup    = FALSE;
+    BOOL    dup      = FALSE;
+    LONG    priority = 0;
+    int     rc       = RETURN_FAIL;
+
+    memset(&ms, 0, sizeof(ms));
+    ms.running = TRUE;
+    ms.display = ms.candidate = ms.wanted = ms.current = INPUT_UNKNOWN;
+    SetStatus(&ms, "Starting");
+
+    if (!OpenLibraries())
+        goto exit;
+
+    /* CX_POPUP / CX_PRIORITY from CLI args or Workbench tooltypes.
+       ArgArrayInit() reads the icon via icon.library when argc == 0. */
+    if (argc != 0 || IconBase)
+    {
+        ttypes = ArgArrayInit(argc, (CONST_STRPTR *)argv);
+        if (ttypes)
+        {
+            popup    = stricmp((char *)ArgString((CONST_STRPTR *)ttypes, (CONST_STRPTR)"CX_POPUP",
+                                                 (CONST_STRPTR)"NO"), "YES") == 0;
+            priority = ArgInt((CONST_STRPTR *)ttypes, (CONST_STRPTR)"CX_PRIORITY", 0);
+        }
+    }
+
+    Config_Load(&ms.cfg);
+    ms.autoEnabled   = ms.cfg.autoSwitch != 0;
+    ms.debouncePolls = ms.cfg.debounce * POLLS_PER_SECOND;
+    if (ms.debouncePolls < 1)
+        ms.debouncePolls = 1;
+    ms.reassertPolls     = ms.cfg.reassert * POLLS_PER_SECOND;
+    ms.reassertCountdown = ms.reassertPolls;
+
+    if (!OpenTimer(&ms))
+    {
+        ShowError("Cannot open timer.device");
+        goto exit;
+    }
+
+    if (!SetupCommodity(&ms, priority, &dup))
+    {
+        if (dup)
+            rc = RETURN_OK;         /* the running copy shows its window */
+        else
+            ShowError("Cannot register with commodities.library");
+        goto exit;
+    }
+
+    /* Start from what is on screen now and bring the Morph4K in line */
+    ms.display = RTG_FrontScreenInput();
+    SetStatus(&ms, P96Base ? "Ready" : "Ready (no Picasso96, using monitor IDs)");
+    FollowDisplay(&ms);
+
+    if (popup)
+        GUI_Open(&ms);
+
+    MainLoop(&ms);
+    rc = RETURN_OK;
+
+exit:
+    GUI_Close(&ms);
+    CleanupCommodity(&ms);
+    CloseTimer(&ms);
+    if (ttypes)
+        ArgArrayDone();
+    CloseLibraries();
+    return rc;
+}
