@@ -11,8 +11,19 @@ video on the Morph4K's Port A.
 * **MorphCmd** — a CLI tool for WHDLoad scripts, where MorphSwitch cannot
   see what is happening.
 
-`REVIEW.md` explains what was found in the original code and why things
-were changed.
+## Layout
+
+* `MorphSwitch/`, `MorphCmd/` — the 2.0 sources and the hardware-tested
+  binaries.
+* `build.sh` — builds both with Docker (starts Docker Desktop on macOS
+  if it is not running).
+* `REVIEW.md` — what was found in the original code and why things
+  were changed.
+* `original/` — the 1.x sources that were reviewed, with the context
+  notes written for that review. Historical, not built.
+* `P96Develop.lha` — the Picasso96 developer archive (headers, FD
+  files, autodocs) that the review was checked against. Reference
+  only; the crosstools image ships its own copy of the headers.
 
 ## Build
 

@@ -1,5 +1,8 @@
 # Review of the original MorphSwitch / MorphCmd sources
 
+The sources under review are kept in `original/`; the rewrite is in
+`MorphSwitch/` and `MorphCmd/`.
+
 Everything below was checked against the headers, FD files and autodocs
 inside `amigadev/crosstools:m68k-amigaos`, not from memory. The rewrite
 keeps the prefs file format, the hotkeys, the Morph4K request and the
