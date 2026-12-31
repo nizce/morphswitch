@@ -12,6 +12,9 @@
 (set #helper  (cat "\"" (tackon #src "InstallHelper") "\" "))
 (set #prefs   "SYS:Prefs/MorphSwitchPrefs")
 (set #dirfile "MorphSwitch.dir")
+; The manual goes where AmigaOS keeps its own guides, HELP:
+(set #helpdir "SYS:Locale/Help")
+(set #guide   "MorphSwitch.guide")
 
 (set @app-name "MorphSwitch")
 
@@ -134,6 +137,7 @@
     (complete 60)
 
     (if (exists "C:MorphCmd") (delete "C:MorphCmd"))
+    (if (exists (tackon #helpdir #guide)) (delete (tackon #helpdir #guide)))
     (if (exists #prefs) (delete #prefs (infos)))
     (complete 80)
 
@@ -250,6 +254,15 @@
   (dest "SYS:Prefs")
   (infos)
   (confirm))
+(complete 55)
+
+; The manual. Without a help drawer it stays in the archive only.
+(if (and (exists #helpdir) (exists (tackon #src #guide)))
+  (copyfiles
+    (prompt "Installing the manual MorphSwitch.guide")
+    (help @copyfiles-help)
+    (source (tackon #src #guide))
+    (dest #helpdir)))
 (complete 60)
 
 ; A copy from an earlier installation in another drawer would be the
@@ -321,6 +334,7 @@
       "Commodity: " (tackon #dest "MorphSwitch") "\n"
       "Settings: SYS:Prefs/MorphSwitchPrefs\n"
       "Shell command: C:MorphCmd"
+      (if (exists (tackon #helpdir #guide)) "\nManual: HELP:MorphSwitch.guide" "")
       (if (= #start 1) "\n\nS:User-Startup starts it at boot." "")
       (if (= #start 2) "\n\nIt is not started automatically." "")
       (quiet))

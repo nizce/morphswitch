@@ -21,7 +21,8 @@ the Morph4K's Port A.
 * `Install/` — what makes the distribution: the Installer script
   `Install-MorphSwitch`, its helper program (`helper.c`: edits the marked
   blocks in startup scripts, stops the running commodity, reads and writes
-  the address in the prefs file), the end-user `ReadMe`, the icons
+  the address in the prefs file), the end-user `ReadMe` and the manual
+  `MorphSwitch.guide` (AmigaGuide), the icons
   (`icons/*.info`) and `mkicons.c`, which made them.
 * `build.sh` — builds everything with Docker (starts Docker Desktop on
   macOS if it is not running) and packs `dist/MorphSwitch-<version>.lha`.
@@ -50,6 +51,12 @@ Amiga and copy the five `.info` files back.
 Copy `dist/MorphSwitch-2.1.lha` to the Amiga, unpack it (`lha x`) and
 double-click **Install-MorphSwitch** in the `MorphSwitch` drawer. It needs
 Installer, which AmigaOS 3.2 has in `SYS:System`.
+
+Before installing: the Amiga needs a running TCP/IP stack, and the
+Morph4K's web interface must not ask for a login — the requests carry no
+credentials. The manual `MorphSwitch.guide` in the archive lists this
+under "What you need"; the installer copies it to `SYS:Locale/Help`
+(`HELP:`).
 
 The installer
 

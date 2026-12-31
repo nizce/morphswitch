@@ -9,6 +9,8 @@ analog port while a native chipset screen is.
   MorphSwitchPrefs  its settings, with a Test button
   MorphCmd          Shell command, for WHDLoad scripts
 
+MorphSwitch.guide is the manual, with what you need before installing.
+
 Needs AmigaOS 2.04 or later, a TCP/IP stack (Roadshow, PrismNet, AmiTCP)
 and a Morph4K on the network whose web interface does not ask for a
 password.

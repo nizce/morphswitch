@@ -1,0 +1,362 @@
+@database MorphSwitch.guide
+@$VER: MorphSwitch.guide 2.1 (31.12.2026)
+@author "MorphSwitch"
+@index MAIN
+
+@node MAIN "MorphSwitch 2.1"
+
+  @{b}MorphSwitch 2.1@{ub}
+
+  Keeps a PixelFX Morph4K upscaler on the right input for an Amiga with
+  a graphics card: HDMI while an RTG screen is in front, the analog port
+  while a native chipset screen is.
+
+      @{" What you need           " link PREREQ}  before you install
+      @{" Installing              " link INSTALL}  the Installer script
+      @{" Settings                " link PREFS}  MorphSwitchPrefs
+      @{" The MorphSwitch window  " link WINDOW}  status, buttons, hotkeys
+      @{" WHDLoad                 " link WHDLOAD}  games that take over the machine
+      @{" MorphCmd                " link MORPHCMD}  the Shell command
+      @{" Inputs of the Morph4K   " link INPUTS}  names and numbers
+      @{" The settings file       " link FILE}  ENVARC:MorphSwitch.prefs
+      @{" Problems                " link TROUBLE}  when it does not switch
+      @{" Files                   " link FILES}  what is installed where
+
+@endnode
+
+@node PREREQ "What you need"
+
+  @{b}What you need@{ub}
+
+  @{b}On the Amiga@{ub}
+
+  - AmigaOS 2.04 or later.
+
+  - A TCP/IP stack that is running when MorphSwitch starts and that
+    provides bsdsocket.library: Roadshow, PrismNet, AmiTCP, Miami or
+    the one of an emulator.
+
+  - The program Installer, for the installation only. AmigaOS 3.2 has
+    it in SYS:System.
+
+  - Picasso96 is used when it is there (Picasso96API.library) to tell
+    RTG screens from native ones. Without it MorphSwitch goes by the
+    monitor ID of the screen and says so in its window.
+
+  @{b}On the Morph4K@{ub}
+
+  - It has to be on the network, and the Amiga has to reach it. Open
+    its web page from a computer on the same network to check.
+
+  - @{b}The web interface must not ask for a login.@{ub} MorphSwitch sends
+    plain HTTP requests without a user name or password. If you have
+    turned on a login for the web interface of the Morph4K, turn it
+    off, or MorphSwitch cannot switch.
+
+  - Give it an address that stays the same, for instance with a fixed
+    lease in your router. MorphSwitch stores the IP address, not a
+    name.
+
+  @{b}Cables@{ub}
+
+  - The graphics card goes to the HDMI input of the Morph4K.
+
+  - The Amiga's own video goes to one of the analog inputs. Which one
+    is a @{"setting" link PREFS}; Port A as RGBHV is the default.
+
+  MorphSwitch talks to the Morph4K the same way its web page does:
+  POST /morph/input_select/set. It was written and tested with
+  firmware fx-framework 4.1.24.
+
+@endnode
+
+@node INSTALL "Installing"
+
+  @{b}Installing@{ub}
+
+  Double-click @{b}Install-MorphSwitch@{ub}. It asks
+
+  - whether to install or to remove MorphSwitch,
+
+  - how MorphSwitch is to be started: from WBStartup, from
+    S:User-Startup, or not automatically,
+
+  - for the IP address of the Morph4K,
+
+  - whether to add the MorphCmd lines to the @{"WHDLoad" link WHDLOAD} scripts. This
+    question only comes when the scripts exist and do not call MorphCmd
+    already.
+
+  It then copies the programs, stops a MorphSwitch that is running and
+  offers to start the new one and to open the settings, where
+  @{b}Test@{ub} shows whether the Morph4K answers.
+
+  Installing again over an older version keeps your settings.
+
+  Everything the Installer writes into a startup script stands between
+  the lines ";BEGIN MorphSwitch" and ";END MorphSwitch". Before the
+  first change the script is copied to <name>.pre-MorphSwitch.
+
+  @{b}Removing@{ub}
+
+  The same icon, choice "Remove MorphSwitch". It stops MorphSwitch,
+  deletes the programs, takes its lines out of the startup scripts and
+  asks whether the settings should go as well.
+
+@endnode
+
+@node PREFS "Settings"
+
+  @{b}Settings@{ub}
+
+  Start SYS:Prefs/MorphSwitchPrefs, or press @{b}Settings...@{ub} in the
+  @{"MorphSwitch window" link WINDOW}.
+
+  @{b}Morph4K address@{ub}
+      The IP address of the Morph4K. @{b}Test@{ub} asks the device for its
+      firmware version and the input it is on.
+
+  @{b}Native screens@{ub}
+      The @{"input" link INPUTS} that carries the Amiga's own video.
+
+  @{b}RTG screens@{ub}
+      The input that carries the graphics card. @{b}Try@{ub} next to either
+      one switches the Morph4K to that input right away.
+
+  @{b}Hotkeys@{ub}
+      Three of them: switch to HDMI, switch to the native input, and
+      open the MorphSwitch window. They are written the way Commodities
+      Exchange wants them, for example
+
+          ctrl f9
+          lalt lamiga f1
+
+      An empty field means no hotkey. A description that cannot be
+      understood is refused when you save.
+
+      Avoid right Alt together with right Amiga, and left Alt together
+      with left Amiga, if you can: AmigaOS itself uses these pairs as
+      the mouse buttons of the keyboard.
+
+  @{b}Auto-switch@{ub}
+      Follow the screen that is in front. Off, only the hotkeys and the
+      buttons switch.
+
+  @{b}Debounce@{ub}
+      Seconds a new screen has to stay in front before the Morph4K is
+      switched, so that a screen that only flashes up does not cause a
+      switch. 0 to 60.
+
+  @{b}Timeout@{ub}
+      Seconds to wait for the Morph4K to answer. 1 to 60.
+
+  @{b}Repeat sends@{ub}
+      How often each request is sent, 200 ms apart. The Morph4K has been
+      seen to ignore a single correct request, so 2 is the default.
+      1 to 5.
+
+  @{b}Reassert@{ub}
+      Seconds between sending the wanted input again, in case something
+      else has switched the Morph4K. 0 turns it off; 3600 at most.
+
+  @{b}Save@{ub} keeps the settings for good, @{b}Use@{ub} applies them until the next
+  reboot, @{b}Cancel@{ub} leaves everything as it was. A running MorphSwitch
+  picks up the change at once; it does not have to be restarted.
+
+  The menu has "Reset to defaults" and "Last saved".
+
+@endnode
+
+@node WINDOW "The MorphSwitch window"
+
+  @{b}The MorphSwitch window@{ub}
+
+  MorphSwitch is a commodity. It normally runs without a window. Open
+  the window with its hotkey, or from Commodities Exchange with
+  "Show Interface".
+
+  The window shows which kind of screen is in front, the input the
+  Morph4K was last switched to, and what happened to the last request.
+  The two buttons switch by hand, the checkbox is Auto-switch, and
+  @{b}Settings...@{ub} opens the @{"settings" link PREFS}.
+
+  Closing the window does not end the program. To end it, use "Remove"
+  in Commodities Exchange, or send it a break from the Shell.
+
+  @{b}Tool types@{ub}
+
+      CX_POPUP=YES|NO     open the window when starting; NO in the icon
+                          the Installer copies
+      CX_PRIORITY=<n>     priority among the commodities
+      DONOTWAIT           for WBStartup
+
+@endnode
+
+@node WHDLOAD "WHDLoad"
+
+  @{b}WHDLoad@{ub}
+
+  A WHDLoad game takes over the machine, so MorphSwitch cannot see it
+  start or end. WHDLoad can run a script before and after each game,
+  and @{"MorphCmd" link MORPHCMD} does the switching from there:
+
+      S:WHDLoad-Startup     C:MorphCmd VGA
+      S:WHDLoad-Cleanup     C:MorphCmd HDMI RETRIES 15 DELAY 1
+
+  The Installer can add these two lines for you. WHDLoad runs the
+  scripts when S:WHDLoad.prefs contains
+
+      ExecuteStartup=Execute S:WHDLoad-Startup
+      ExecuteCleanup=Execute S:WHDLoad-Cleanup
+
+  The retries in the Cleanup line are there because the TCP/IP stack
+  may not be back yet at the moment the game has ended.
+
+@endnode
+
+@node MORPHCMD "MorphCmd"
+
+  @{b}MorphCmd@{ub}
+
+  A Shell command that switches the Morph4K once and ends.
+
+      MorphCmd INPUT/A,IP/K,RETRIES/N/K,DELAY/N/K,VERBOSE/S
+
+  @{b}INPUT@{ub}     HDMI for the input set for RTG screens, VGA for the one set
+            for native screens
+  @{b}IP@{ub}        another address than the one in the settings
+  @{b}RETRIES@{ub}   how many times to try until the Morph4K has answered;
+            default 1
+  @{b}DELAY@{ub}     seconds between the tries; default 2
+  @{b}VERBOSE@{ub}   say what happens
+
+  The address, the inputs, the timeout and the number of repeats come
+  from the same @{"settings file" link FILE} MorphSwitch uses. The return code is 0
+  even when the Morph4K did not answer, so that a network problem never
+  stops a WHDLoad script; use VERBOSE to see whether it worked.
+
+      MorphCmd HDMI VERBOSE
+
+@endnode
+
+@node INPUTS "Inputs of the Morph4K"
+
+  @{b}Inputs of the Morph4K@{ub}
+
+  In the settings the inputs have names. In the @{"settings file" link FILE} and in
+  the request sent to the Morph4K each one is a pair of numbers, port
+  and type:
+
+      Input                         port  type
+      -----------------------------------------
+      Port A  RGBHV                   1    16
+      Port A  RGBS                    1    17
+      Port A  RGsB                    1    18
+      Port A  YPbPr                   1    19
+      Port A  Composite on green      2    20
+      Port A  Composite on HSYNC      2    21
+      Port A  S-Video                 2    22
+      Port B  RGBHV                   1    32
+      Port B  RGBS                    1    33
+      Port B  RGsB                    1    34
+      Port B  YPbPr                   1    35
+      Port B  Composite on green      2    36
+      Port B  Composite on HSYNC      2    37
+      Port B  S-Video                 2    38
+      HDMI                            3    48
+
+  A pair that is not in this list is shown as "Custom (port,type)" in
+  the settings and is kept as it is.
+
+@endnode
+
+@node FILE "The settings file"
+
+  @{b}The settings file@{ub}
+
+  ENVARC:MorphSwitch.prefs, with a copy in ENV:. It is a text file with
+  one KEY=value per line; lines that start with ";" are comments. You
+  do not have to edit it, @{"MorphSwitchPrefs" link PREFS} writes it.
+
+      IP              address of the Morph4K
+      HOTKEY_RTG      hotkey for the RTG input
+      HOTKEY_NATIVE   hotkey for the native input
+      HOTKEY_SHOW     hotkey for the window
+      AUTO            1 = auto-switch, 0 = not
+      DEBOUNCE        seconds
+      TIMEOUT         seconds
+      REPEAT          sends per request
+      REASSERT        seconds, 0 = off
+      NATIVE_PORT     port and type of the native @{"input" link INPUTS}
+      NATIVE_TYPE
+      RTG_PORT        port and type of the RTG input
+      RTG_TYPE
+
+  A file from MorphSwitch 1.x is read as it is and written in the new
+  form the next time it is saved.
+
+@endnode
+
+@node TROUBLE "Problems"
+
+  @{b}Problems@{ub}
+
+  @{b}Test says "Morph4K not answering"@{ub}
+
+  - Is the address right? Open http://<address>/ in a browser on
+    another computer.
+
+  - Is the TCP/IP stack running on the Amiga? Try "ping <address>" in
+    a Shell if your stack has the command.
+
+  - Does the web interface of the Morph4K ask for a login? It must not,
+    see @{"What you need" link PREREQ}.
+
+  - A Morph4K on Wi-Fi can be silent for some seconds, and has been
+    seen to lose the network until it is restarted. Try again before
+    you change anything.
+
+  @{b}It switches by hand but not by itself@{ub}
+
+  - Auto-switch is off in the window or in the settings.
+
+  - The screen is only in front for a moment: Debounce is the time it
+    has to stay.
+
+  @{b}The Morph4K stays on HDMI after a WHDLoad game was started@{ub}
+
+  - The MorphCmd lines are missing in the scripts, or S:WHDLoad.prefs
+    does not run the scripts, see @{"WHDLoad" link WHDLOAD}.
+
+  @{b}Nothing happens on a hotkey@{ub}
+
+  - Another commodity may take the same keys first. Choose other keys,
+    or give MorphSwitch a higher CX_PRIORITY.
+
+  @{b}MorphSwitch does not start at boot@{ub}
+
+  - Started from S:User-Startup it has to come after the TCP/IP stack.
+    The Installer puts its lines at the end of the file.
+
+@endnode
+
+@node FILES "Files"
+
+  @{b}Files@{ub}
+
+      SYS:WBStartup/MorphSwitch         the commodity; or the drawer
+                                        you chose
+      SYS:Prefs/MorphSwitchPrefs        the settings editor
+      C:MorphCmd                        the Shell command
+      HELP:MorphSwitch.guide            this text
+      ENVARC:MorphSwitch.prefs          the @{"settings" link FILE}
+      ENVARC:MorphSwitch.dir            where MorphSwitch was installed,
+                                        for the Installer
+
+  Only when you chose them:
+
+      S:User-Startup                    the lines that start MorphSwitch
+      S:WHDLoad-Startup                 C:MorphCmd VGA
+      S:WHDLoad-Cleanup                 C:MorphCmd HDMI RETRIES 15 DELAY 1
+
+@endnode
