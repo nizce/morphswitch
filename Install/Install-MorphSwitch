@@ -1,0 +1,326 @@
+; $VER: Install-MorphSwitch 2.1 (31.12.2026)
+;
+; Installer script for MorphSwitch, MorphCmd and MorphSwitchPrefs.
+; Written for the Installer that comes with AmigaOS 3.2 (47.19, in
+; SYS:System); it uses nothing newer than Installer 43.
+;
+; What it cannot do itself (editing blocks in startup scripts, stopping
+; the running commodity, reading and writing the prefs file) is done by
+; the InstallHelper program next to it, see Install/helper.c.
+
+(set #src     (pathonly @icon))
+(set #helper  (cat "\"" (tackon #src "InstallHelper") "\" "))
+(set #prefs   "SYS:Prefs/MorphSwitchPrefs")
+(set #dirfile "MorphSwitch.dir")
+
+(set @app-name "MorphSwitch")
+
+; ----------------------------------------------------------------------
+; Texts
+
+(set #t-welcome
+  (cat "MorphSwitch 2.1\n\n"
+       "Keeps a Morph4K upscaler on the right input for RTG and native "
+       "screens. This installs or removes it."))
+
+(set #t-mode-help
+  (cat "Install or update: copies the programs, sets up how MorphSwitch is "
+       "started and asks for the address of your Morph4K. Settings you "
+       "already have are kept.\n\n"
+       "Remove: stops MorphSwitch, deletes the programs and takes the lines "
+       "this installer added out of your startup scripts."))
+
+(set #t-start-help
+  (cat "WBStartup: MorphSwitch is put in SYS:WBStartup and starts when "
+       "Workbench has loaded. This is the usual place for a commodity.\n\n"
+       "S:User-Startup: MorphSwitch is put in SYS:Tools/Commodities and a "
+       "marked block (;BEGIN MorphSwitch ... ;END MorphSwitch) with a Run "
+       "line is added to S:User-Startup. It then starts a little earlier, "
+       "before Workbench.\n\n"
+       "Not automatically: MorphSwitch is put in SYS:Tools/Commodities and "
+       "you start it yourself.\n\n"
+       "MorphSwitch does not need the network to be up when it starts."))
+
+(set #t-ip-help
+  (cat "MorphSwitch talks to the Morph4K over your network, so it needs "
+       "the Morph4K's IP address. The Morph4K shows it in its on-screen "
+       "menu under the network settings, and your router lists it as "
+       "\"morph4k\".\n\n"
+       "The web interface of the Morph4K must not ask for a password "
+       "(authentication off).\n\n"
+       "You can change the address later in SYS:Prefs/MorphSwitchPrefs, "
+       "which also has a Test button."))
+
+(set #t-whd-help
+  (cat "A WHDLoad game takes over the machine, so MorphSwitch cannot see "
+       "that a native screen is being shown. WHDLoad can run a script "
+       "before and after each game; with MorphCmd in those scripts the "
+       "Morph4K is switched there.\n\n"
+       "Yes adds \"C:MorphCmd VGA\" to S:WHDLoad-Startup and "
+       "\"C:MorphCmd HDMI RETRIES 15 DELAY 1\" to S:WHDLoad-Cleanup, each "
+       "in a marked block. A script that already calls MorphCmd is left "
+       "as it is. The scripts are copied to <name>.pre-MorphSwitch "
+       "first.\n\n"
+       "WHDLoad only runs the scripts when S:WHDLoad.prefs has the lines "
+       "ExecuteStartup=Execute S:WHDLoad-Startup and "
+       "ExecuteCleanup=Execute S:WHDLoad-Cleanup without a leading "
+       "semicolon."))
+
+; ----------------------------------------------------------------------
+; Checks
+
+(if (< (/ (getversion "exec.library" (resident)) 65536) 37)
+  (abort "MorphSwitch needs AmigaOS 2.04 or later."))
+
+(if (not (exists (tackon #src "InstallHelper")))
+  (abort (cat "The file InstallHelper is missing from\n" #src
+              "\n\nUnpack the whole MorphSwitch archive and try again.")))
+
+(welcome #t-welcome)
+
+; The questions below matter on every machine, so they are asked at
+; every user level.
+(set #level (user 2))
+
+(set #mode
+  (askchoice
+    (prompt "What do you want to do?")
+    (help #t-mode-help)
+    (choices "Install or update MorphSwitch" "Remove MorphSwitch")
+    (default 0)))
+
+; Where an earlier run of this script put the commodity
+(set #olddir (getenv #dirfile))
+
+; ======================================================================
+; Remove
+; ======================================================================
+
+(if (= #mode 1)
+  (
+    (if (not (askbool
+               (prompt "Remove MorphSwitch, MorphCmd and MorphSwitchPrefs "
+                       "from this Amiga?")
+               (help #t-mode-help)
+               (default 1)))
+      (exit "Nothing was changed." (quiet)))
+
+    (set #delprefs
+      (askbool
+        (prompt "Delete the settings as well?\n\n"
+                "(ENVARC:MorphSwitch.prefs: the Morph4K's address, "
+                "hotkeys and so on)")
+        (help "No keeps the settings file, so a later installation "
+              "finds your values again.")
+        (default 0)))
+
+    (user #level)
+
+    (working "Stopping MorphSwitch")
+    (run (cat #helper "STOP"))
+    (complete 20)
+
+    (working "Removing the lines added to the startup scripts")
+    (run (cat #helper "REMOVE"))
+    (complete 40)
+
+    (if (<> #olddir "")
+      (if (exists (tackon #olddir "MorphSwitch"))
+        (delete (tackon #olddir "MorphSwitch") (infos))))
+    (if (exists "SYS:WBStartup/MorphSwitch")
+      (delete "SYS:WBStartup/MorphSwitch" (infos)))
+    (if (exists "SYS:Tools/Commodities/MorphSwitch")
+      (delete "SYS:Tools/Commodities/MorphSwitch" (infos)))
+    (complete 60)
+
+    (if (exists "C:MorphCmd") (delete "C:MorphCmd"))
+    (if (exists #prefs) (delete #prefs (infos)))
+    (complete 80)
+
+    (if (exists (tackon "ENVARC:" #dirfile)) (delete (tackon "ENVARC:" #dirfile)))
+    (if (exists (tackon "ENV:" #dirfile))    (delete (tackon "ENV:" #dirfile)))
+    (if (exists "ENV:MorphSwitchIP")         (delete "ENV:MorphSwitchIP"))
+    (if #delprefs
+      (
+        (if (exists "ENVARC:MorphSwitch.prefs") (delete "ENVARC:MorphSwitch.prefs"))
+        (if (exists "ENV:MorphSwitch.prefs")    (delete "ENV:MorphSwitch.prefs"))
+      ))
+    (complete 100)
+
+    (exit "MorphSwitch has been removed.\n\n"
+          "The copies of your startup scripts made before they were "
+          "changed (S:<name>.pre-MorphSwitch) are still there."
+          (quiet))
+  ))
+
+; ======================================================================
+; Install or update
+; ======================================================================
+
+(set #start
+  (askchoice
+    (prompt "How should MorphSwitch be started?")
+    (help #t-start-help)
+    (choices "From WBStartup (recommended)"
+             "From S:User-Startup"
+             "Not automatically")
+    (default 0)))
+
+; The address: what the prefs file has now, or the default
+(run (cat #helper "GETIP") (safe))
+(set #ip (getenv "MorphSwitchIP"))
+(if (= #ip "") (set #ip "192.168.2.6"))
+(if (exists "ENV:MorphSwitchIP") (delete "ENV:MorphSwitchIP"))
+
+(set #ip
+  (askstring
+    (prompt "What is the IP address of your Morph4K?")
+    (help #t-ip-help)
+    (default #ip)))
+
+; WHDLoad: only asked when there is a script we would add a line to
+(set #whd 0)
+(set #whdcheck (run (cat #helper "WHDCHECK") (safe)))
+(if (> #whdcheck 0)
+  (set #whd
+    (askbool
+      (prompt "WHDLoad start and cleanup scripts were found in S:.\n\n"
+              "Add the MorphCmd lines that switch the Morph4K for "
+              "WHDLoad games?")
+      (help #t-whd-help)
+      (default 0))))
+
+; A line of the user's own that starts MorphSwitch would start it twice
+; (harmless: the second copy only pops up the window) or start an old
+; copy first.
+(set #comment 0)
+(if (= (run (cat #helper "OLDLINE") (safe)) 0)
+  (set #comment
+    (askbool
+      (prompt "S:User-Startup already has a line of its own that starts "
+              "MorphSwitch.\n\nTurn that line into a comment, so that only "
+              "the new installation is started?")
+      (help "This is a line that was typed into S:User-Startup by hand, "
+            "not one this installer added. Yes puts a semicolon in front "
+            "of it; the file is copied to S:User-Startup.pre-MorphSwitch "
+            "first.\n\nNo leaves it alone.")
+      (default 1))))
+
+(user #level)
+
+; Where the commodity goes. Only experts are asked.
+(set #dest (if (= #start 0) "SYS:WBStartup" "SYS:Tools/Commodities"))
+(if (and (= @user-level 2) (<> #start 0))
+  (set #dest
+    (askdir
+      (prompt "In which drawer should the MorphSwitch program be put?")
+      (help "MorphSwitch is a commodity; SYS:Tools/Commodities is where "
+            "Workbench keeps those. Any drawer works.")
+      (default #dest))))
+(set @default-dest #dest)
+
+; ----------------------------------------------------------------------
+; Copy
+
+(working "Stopping the running MorphSwitch")
+(set #wasrunning (= (run (cat #helper "STOP")) 0))
+(complete 10)
+
+(copylib
+  (prompt "Installing the MorphSwitch commodity")
+  (help @copylib-help)
+  (source (tackon #src "MorphSwitch"))
+  (dest #dest)
+  (infos)
+  (confirm))
+(complete 30)
+
+(copylib
+  (prompt "Installing the Shell command MorphCmd")
+  (help @copylib-help)
+  (source (tackon #src "MorphCmd"))
+  (dest "C:")
+  (confirm))
+(complete 45)
+
+(copylib
+  (prompt "Installing the settings editor MorphSwitchPrefs")
+  (help @copylib-help)
+  (source (tackon #src "MorphSwitchPrefs"))
+  (dest "SYS:Prefs")
+  (infos)
+  (confirm))
+(complete 60)
+
+; A copy from an earlier installation in another drawer would be the
+; one an old startup line runs
+(if (and (<> #olddir "") (<> #olddir #dest))
+  (if (exists (tackon #olddir "MorphSwitch"))
+    (delete (tackon #olddir "MorphSwitch") (infos))))
+(if (and (<> #dest "SYS:WBStartup") (exists "SYS:WBStartup/MorphSwitch"))
+  (delete "SYS:WBStartup/MorphSwitch" (infos)))
+(if (and (<> #dest "SYS:Tools/Commodities") (exists "SYS:Tools/Commodities/MorphSwitch"))
+  (if (<> (expandpath #dest) (expandpath "SYS:Tools/Commodities"))
+    (delete "SYS:Tools/Commodities/MorphSwitch" (infos))))
+
+; ----------------------------------------------------------------------
+; Startup, settings, WHDLoad
+
+(working "Setting up how MorphSwitch is started")
+(if #comment
+  (run (cat #helper "COMMENTOLD")))
+(if (= #start 1)
+  (run (cat #helper "USERSTARTUP PATH \"" (tackon #dest "MorphSwitch") "\""))
+  (run (cat #helper "NOUSERSTARTUP")))
+(complete 70)
+
+(working "Writing the settings")
+(run (cat #helper "SETIP IP \"" #ip "\""))
+(textfile (dest (tackon "ENVARC:" #dirfile)) (append #dest))
+(textfile (dest (tackon "ENV:" #dirfile))    (append #dest))
+(complete 85)
+
+(if #whd
+  (
+    (working "Adding MorphCmd to the WHDLoad scripts")
+    (run (cat #helper "WHDLOAD"))
+  ))
+(complete 95)
+
+; ----------------------------------------------------------------------
+; Start it
+
+(if (not @pretend)
+  (
+    (set #level (user 2))
+    (if (askbool
+          (prompt (if #wasrunning
+                    "MorphSwitch was stopped to update it.\n\nStart the new one now?"
+                    "Start MorphSwitch now?"))
+          (help "MorphSwitch runs in the background; its window opens with "
+                "the hotkey shown in the settings, or from the Exchange "
+                "program in SYS:Tools/Commodities.")
+          (default 1))
+      (run (cat "Run >NIL: <NIL: \"" (tackon #dest "MorphSwitch") "\"")))
+
+    (if (askbool
+          (prompt "Open the settings now?\n\n"
+                  "Its Test button shows whether the Morph4K answers at "
+                  #ip ", and the two Try buttons switch its input.")
+          (help "You can open the settings at any time: MorphSwitchPrefs in "
+                "the Prefs drawer of your system disk, or the Settings "
+                "button in the MorphSwitch window.")
+          (default 1))
+      (run (cat "Run >NIL: <NIL: \"" #prefs "\"")))
+    (user #level)
+  ))
+
+(complete 100)
+
+(exit "MorphSwitch is installed.\n\n"
+      "Commodity: " (tackon #dest "MorphSwitch") "\n"
+      "Settings: SYS:Prefs/MorphSwitchPrefs\n"
+      "Shell command: C:MorphCmd"
+      (if (= #start 1) "\n\nS:User-Startup starts it at boot." "")
+      (if (= #start 2) "\n\nIt is not started automatically." "")
+      (quiet))

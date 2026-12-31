@@ -16,6 +16,10 @@
  * made, and failed requests are retried from the poll timer, which
  * also covers "Roadshow isn't up yet" at boot.
  *
+ * The prefs file is watched with a DOS notification on the ENV: copy,
+ * so "Save" or "Use" in MorphSwitchPrefs (or an editor) takes effect
+ * without a restart.
+ *
  * Build: m68k-amigaos-gcc -O2 -m68030 -msoft-float -noixemul
  *        -o MorphSwitch main.c http.c rtg.c gui.c config.c -lamiga
  */
@@ -29,6 +33,8 @@
 #include <intuition/intuitionbase.h>
 #include <libraries/commodities.h>
 #include <workbench/startup.h>
+#include <dos/dostags.h>
+#include <dos/notify.h>
 
 #include <proto/exec.h>
 #include <proto/dos.h>
@@ -183,23 +189,65 @@ static void CloseTimer(struct MorphSwitch *ms)
 /* ------------------------------------------------------------------ */
 /* Commodity                                                           */
 
-static BOOL AddHotkey(struct MorphSwitch *ms, const char *desc, LONG id, const char *what)
+/* An empty description means "no hotkey". With `quiet` a bad one is
+   reported in the status line instead of a requester, which would
+   stop the commodity until someone clicks it away. */
+static BOOL AddHotkey(struct MorphSwitch *ms, const char *desc, LONG id,
+                      const char *what, BOOL quiet)
 {
     CxObj *hk;
     char   msg[160];
+
+    ms->hotkey[id - 1] = NULL;
+    if (desc[0] == '\0')
+        return TRUE;
 
     hk = HotKey((STRPTR)desc, ms->cxPort, id);
     if (!hk || CxObjError(hk))
     {
         if (hk)
             DeleteCxObjAll(hk);
-        sprintf(msg, "Bad %s hotkey in MorphSwitch.prefs:\n\"%s\"\n\n"
-                     "Continuing without it.", what, desc);
-        ShowError(msg);
+        if (quiet)
+        {
+            sprintf(msg, "Bad %s hotkey ignored", what);
+            SetStatus(ms, msg);
+        }
+        else
+        {
+            sprintf(msg, "Bad %s hotkey in MorphSwitch.prefs:\n\"%s\"\n\n"
+                         "Continuing without it.", what, desc);
+            ShowError(msg);
+        }
         return FALSE;
     }
     AttachCxObj(ms->broker, hk);
+    ms->hotkey[id - 1] = hk;
     return TRUE;
+}
+
+static BOOL AddHotkeys(struct MorphSwitch *ms, BOOL quiet)
+{
+    BOOL ok;
+
+    ok  = AddHotkey(ms, ms->cfg.hotkeyRTG,    HK_RTG,    "HDMI",   quiet);
+    ok &= AddHotkey(ms, ms->cfg.hotkeyNative, HK_NATIVE, "Port A", quiet);
+    ok &= AddHotkey(ms, ms->cfg.hotkeyShow,   HK_SHOW,   "window", quiet);
+    return ok;
+}
+
+static void RemoveHotkeys(struct MorphSwitch *ms)
+{
+    LONG i;
+
+    for (i = 0; i < 3; i++)
+    {
+        if (ms->hotkey[i])
+        {
+            RemoveCxObj(ms->hotkey[i]);
+            DeleteCxObjAll(ms->hotkey[i]);
+            ms->hotkey[i] = NULL;
+        }
+    }
 }
 
 static BOOL SetupCommodity(struct MorphSwitch *ms, LONG priority, BOOL *duplicate)
@@ -231,9 +279,7 @@ static BOOL SetupCommodity(struct MorphSwitch *ms, LONG priority, BOOL *duplicat
         return FALSE;
     }
 
-    AddHotkey(ms, ms->cfg.hotkeyRTG,    HK_RTG,    "HDMI");
-    AddHotkey(ms, ms->cfg.hotkeyNative, HK_NATIVE, "Port A");
-    AddHotkey(ms, ms->cfg.hotkeyShow,   HK_SHOW,   "window");
+    AddHotkeys(ms, FALSE);
 
     ActivateCxObj(ms->broker, 1L);
     ms->cxActive = TRUE;
@@ -246,8 +292,9 @@ static void CleanupCommodity(struct MorphSwitch *ms)
 
     if (ms->broker)
     {
-        DeleteCxObjAll(ms->broker);
+        DeleteCxObjAll(ms->broker);     /* takes the hotkeys with it */
         ms->broker = NULL;
+        ms->hotkey[0] = ms->hotkey[1] = ms->hotkey[2] = NULL;
     }
     if (ms->cxPort)
     {
@@ -381,6 +428,128 @@ static void Poll(struct MorphSwitch *ms)
 }
 
 /* ------------------------------------------------------------------ */
+/* Prefs: change notification, reload, editor                          */
+
+static void ApplyTimings(struct MorphSwitch *ms)
+{
+    ms->debouncePolls = ms->cfg.debounce * POLLS_PER_SECOND;
+    if (ms->debouncePolls < 1)
+        ms->debouncePolls = 1;
+    ms->reassertPolls     = ms->cfg.reassert * POLLS_PER_SECOND;
+    ms->reassertCountdown = ms->reassertPolls;
+}
+
+/* Not fatal when it fails: MorphSwitch then reads the prefs at start
+   only, as 2.0 did. */
+static void StartPrefsNotify(struct MorphSwitch *ms)
+{
+    ms->notifySig = AllocSignal(-1);
+    if (ms->notifySig < 0)
+        return;
+
+    ms->notify = AllocVec(sizeof(struct NotifyRequest), MEMF_PUBLIC | MEMF_CLEAR);
+    if (!ms->notify)
+        return;
+
+    ms->notify->nr_Name  = (STRPTR)PREFS_ENV;
+    ms->notify->nr_Flags = NRF_SEND_SIGNAL;
+    ms->notify->nr_stuff.nr_Signal.nr_Task      = FindTask(NULL);
+    ms->notify->nr_stuff.nr_Signal.nr_SignalNum = ms->notifySig;
+
+    ms->notifyActive = StartNotify(ms->notify) != 0;
+}
+
+static void EndPrefsNotify(struct MorphSwitch *ms)
+{
+    if (ms->notifyActive)
+    {
+        EndNotify(ms->notify);
+        ms->notifyActive = FALSE;
+    }
+    if (ms->notify)
+    {
+        FreeVec(ms->notify);
+        ms->notify = NULL;
+    }
+    if (ms->notifySig >= 0)
+    {
+        FreeSignal(ms->notifySig);
+        ms->notifySig = -1;
+    }
+}
+
+/* The prefs file changed on disk. Our own save of the Auto checkbox
+   comes through here too; reloading what we just wrote changes
+   nothing, so only a real difference is acted on. */
+static void ReloadPrefs(struct MorphSwitch *ms)
+{
+    struct MorphConfig  old = ms->cfg;
+    struct MorphConfig  now;
+    BOOL                hotkeysOk = TRUE;
+
+    /* A deleted file is not a reason to fall back to the defaults */
+    if (!Config_LoadEx(&now, FALSE))
+        return;
+    if (memcmp(&old, &now, sizeof(now)) == 0)
+        return;
+
+    ms->cfg = now;
+    SetStatus(ms, "Settings reloaded");
+
+    if (strcmp(old.hotkeyRTG,    now.hotkeyRTG)    != 0 ||
+        strcmp(old.hotkeyNative, now.hotkeyNative) != 0 ||
+        strcmp(old.hotkeyShow,   now.hotkeyShow)   != 0)
+    {
+        RemoveHotkeys(ms);
+        hotkeysOk = AddHotkeys(ms, TRUE);
+    }
+
+    ApplyTimings(ms);
+    ms->autoEnabled = ms->cfg.autoSwitch != 0;
+
+    /* A new address or new input numbers make what we believe about
+       the device worthless: send the wanted input again. */
+    if (strcmp(old.ip, now.ip) != 0 ||
+        old.nativePort != now.nativePort || old.nativeType != now.nativeType ||
+        old.rtgPort    != now.rtgPort    || old.rtgType    != now.rtgType)
+        ms->current = INPUT_UNKNOWN;
+
+    (void)hotkeysOk;            /* its message is already in the status line */
+    FollowDisplay(ms);
+    GUI_Update(ms);
+}
+
+/* The "Settings..." button */
+void Prefs_Launch(struct MorphSwitch *ms)
+{
+    BPTR lock, in, out;
+
+    lock = Lock((STRPTR)PREFS_PROGRAM, ACCESS_READ);
+    if (!lock)
+    {
+        SetStatus(ms, "MorphSwitchPrefs not found in SYS:Prefs");
+        GUI_Update(ms);
+        return;
+    }
+    UnLock(lock);
+
+    in  = Open((STRPTR)"NIL:", MODE_OLDFILE);
+    out = Open((STRPTR)"NIL:", MODE_NEWFILE);
+    if (in && out &&
+        SystemTags((STRPTR)PREFS_PROGRAM,
+                   SYS_Asynch, TRUE,
+                   SYS_Input,  (ULONG)in,
+                   SYS_Output, (ULONG)out,
+                   TAG_DONE) != -1)
+        return;                 /* DOS closes both handles when it ends */
+
+    if (in)  Close(in);
+    if (out) Close(out);
+    SetStatus(ms, "Cannot start MorphSwitchPrefs");
+    GUI_Update(ms);
+}
+
+/* ------------------------------------------------------------------ */
 /* Event loop                                                          */
 
 static void HandleCxMessages(struct MorphSwitch *ms)
@@ -443,6 +612,7 @@ static void MainLoop(struct MorphSwitch *ms)
 {
     ULONG cxSig    = 1L << ms->cxPort->mp_SigBit;
     ULONG timerSig = 1L << ms->timerPort->mp_SigBit;
+    ULONG prefsSig = ms->notifyActive ? (1L << ms->notifySig) : 0;
     ULONG winSig, sigs;
 
     StartTimer(ms);
@@ -450,10 +620,13 @@ static void MainLoop(struct MorphSwitch *ms)
     while (ms->running)
     {
         winSig = ms->win ? (1L << ms->win->UserPort->mp_SigBit) : 0;
-        sigs   = Wait(cxSig | timerSig | winSig | SIGBREAKF_CTRL_C);
+        sigs   = Wait(cxSig | timerSig | winSig | prefsSig | SIGBREAKF_CTRL_C);
 
         if (sigs & SIGBREAKF_CTRL_C)
             ms->running = FALSE;
+
+        if ((sigs & prefsSig) && ms->running)
+            ReloadPrefs(ms);
 
         if (sigs & cxSig)
             HandleCxMessages(ms);
@@ -488,6 +661,7 @@ int main(int argc, char **argv)
 
     memset(&ms, 0, sizeof(ms));
     ms.running = TRUE;
+    ms.notifySig = -1;
     ms.display = ms.candidate = ms.wanted = ms.current = INPUT_UNKNOWN;
     SetStatus(&ms, "Starting");
 
@@ -509,11 +683,7 @@ int main(int argc, char **argv)
 
     Config_Load(&ms.cfg);
     ms.autoEnabled   = ms.cfg.autoSwitch != 0;
-    ms.debouncePolls = ms.cfg.debounce * POLLS_PER_SECOND;
-    if (ms.debouncePolls < 1)
-        ms.debouncePolls = 1;
-    ms.reassertPolls     = ms.cfg.reassert * POLLS_PER_SECOND;
-    ms.reassertCountdown = ms.reassertPolls;
+    ApplyTimings(&ms);
 
     if (!OpenTimer(&ms))
     {
@@ -535,6 +705,8 @@ int main(int argc, char **argv)
     SetStatus(&ms, P96Base ? "Ready" : "Ready (no Picasso96, using monitor IDs)");
     FollowDisplay(&ms);
 
+    StartPrefsNotify(&ms);
+
     if (popup)
         GUI_Open(&ms);
 
@@ -542,6 +714,7 @@ int main(int argc, char **argv)
     rc = RETURN_OK;
 
 exit:
+    EndPrefsNotify(&ms);
     GUI_Close(&ms);
     CleanupCommodity(&ms);
     CloseTimer(&ms);

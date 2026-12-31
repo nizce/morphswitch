@@ -1,22 +1,30 @@
-# MorphSwitch 2.0 / MorphCmd 2.0
+# MorphSwitch 2.1 / MorphCmd 2.1
 
-Two AmigaOS 3.2 programs that keep a Morph4K upscaler on the right input
-for an Amiga with a Z3660 (Picasso96 RTG over HDMI) and native chipset
-video on the Morph4K's Port A.
+AmigaOS programs that keep a Morph4K upscaler on the right input for an
+Amiga with a Z3660 (Picasso96 RTG over HDMI) and native chipset video on
+the Morph4K's Port A.
 
 * **MorphSwitch** — a commodity. It watches the frontmost screen and
   switches the Morph4K to HDMI when an RTG screen is in front, to Port A
   when a native screen is. Hotkeys and a small GadTools window allow manual
   control.
+* **MorphSwitchPrefs** — the settings editor: the Morph4K's address with a
+  Test button, the two inputs by name with Try buttons, hotkeys, timing.
 * **MorphCmd** — a CLI tool for WHDLoad scripts, where MorphSwitch cannot
   see what is happening.
 
 ## Layout
 
-* `MorphSwitch/`, `MorphCmd/` — the 2.0 sources and the hardware-tested
-  binaries.
-* `build.sh` — builds both with Docker (starts Docker Desktop on macOS
-  if it is not running).
+* `MorphSwitch/`, `MorphCmd/`, `MorphPrefs/` — the sources and the
+  hardware-tested binaries. `MorphPrefs` links `MorphSwitch/config.c` and
+  `http.c`, so the prefs file format and the HTTP code exist once.
+* `Install/` — what makes the distribution: the Installer script
+  `Install-MorphSwitch`, its helper program (`helper.c`: edits the marked
+  blocks in startup scripts, stops the running commodity, reads and writes
+  the address in the prefs file), the end-user `ReadMe`, the icons
+  (`icons/*.info`) and `mkicons.c`, which made them.
+* `build.sh` — builds everything with Docker (starts Docker Desktop on
+  macOS if it is not running) and packs `dist/MorphSwitch-<version>.lha`.
 * `REVIEW.md` — what was found in the original code and why things
   were changed.
 * `original/` — the 1.x sources that were reviewed, with the context
@@ -27,22 +35,59 @@ video on the Morph4K's Port A.
 
 ## Build
 
-Run `./build.sh`, or on Windows:
+Run `./build.sh`. It leaves the four programs next to their sources and
+the archive in `dist/`. On Windows, run the compiler lines from `build.sh`
+with `docker run --rm -v "%cd%":/work -w /work/<dir> amigadev/crosstools:m68k-amigaos`
+and pack `dist/` by hand.
 
-```
-cd MorphSwitch
-docker run --rm -v "%cd%":/work -w /work amigadev/crosstools:m68k-amigaos m68k-amigaos-gcc -O2 -m68030 -msoft-float -noixemul -o MorphSwitch main.c http.c rtg.c gui.c config.c -lamiga
-cd ..\MorphCmd
-docker run --rm -v "%cd%":/work -w /work amigadev/crosstools:m68k-amigaos m68k-amigaos-gcc -O2 -m68030 -msoft-float -noixemul -o MorphCmd MorphCmd.c -lamiga
-```
+The icons are not built: they were written once by icon.library on an
+Amiga and are kept in `Install/icons`. To change one, edit
+`Install/mkicons.c`, run `./build.sh icons`, run `mkicons <drawer>` on an
+Amiga and copy the five `.info` files back.
 
 ## Install
 
-* Copy `MorphSwitch` to `SYS:WBStartup` (give it an icon with tooltypes
-  `CX_POPUP=NO` and `CX_PRIORITY=0`, or start it from `S:User-Startup`).
-  It no longer needs the TCP stack to be up when it starts.
-* Copy `MorphCmd` to `C:`.
-* On first run `ENVARC:MorphSwitch.prefs` is created with defaults:
+Copy `dist/MorphSwitch-2.1.lha` to the Amiga, unpack it (`lha x`) and
+double-click **Install-MorphSwitch** in the `MorphSwitch` drawer. It needs
+Installer, which AmigaOS 3.2 has in `SYS:System`.
+
+The installer
+
+* asks how MorphSwitch is started: from `SYS:WBStartup` (default), from
+  `S:User-Startup`, or not at all — in the last two cases the program goes
+  to `SYS:Tools/Commodities` (experts can pick another drawer);
+* asks for the Morph4K's IP address and writes it to the prefs file, every
+  other setting kept;
+* copies `MorphCmd` to `C:` and `MorphSwitchPrefs` to `SYS:Prefs`;
+* offers, when `S:WHDLoad-Startup`/`-Cleanup` exist and do not call
+  MorphCmd yet, to add the two MorphCmd lines (see WHDLoad below);
+* offers to comment out a hand-written line in `S:User-Startup` that
+  starts MorphSwitch;
+* stops a running MorphSwitch before copying and offers to start the new
+  one and to open the settings.
+
+Everything it writes into a script is a block between `;BEGIN MorphSwitch`
+and `;END MorphSwitch`, and the script is copied to
+`<name>.pre-MorphSwitch` before its first change. **Remove MorphSwitch**
+in the same installer stops the commodity, deletes the programs, takes
+the blocks out again and asks whether the settings should go too.
+
+Tested 31.12.2026 on the A4000TX (AmigaOS 3.2, Installer 47.19): pretend
+run, install to WBStartup over a hand-made 2.0 setup, reboot, remove,
+install again. The WHDLoad question was not seen there, because that
+machine's scripts already call MorphCmd; the helper's WHDLoad edits were
+tested on copies (`InstallHelper ... DIR <drawer>`).
+
+## Settings
+
+`SYS:Prefs/MorphSwitchPrefs`, or the **Settings...** button in the
+MorphSwitch window. **Save** writes `ENVARC:` and `ENV:`, **Use** only
+`ENV:`. MorphSwitch watches `ENV:MorphSwitch.prefs` (DOS notification) and
+applies a change at once — also one made in a text editor — so it no
+longer has to be restarted. Test reads the Morph4K's `/firmware-info` and
+shows its firmware version and current input.
+
+The file, with its defaults:
 
 ```
 IP=192.168.2.6
@@ -60,13 +105,22 @@ RTG_PORT=3
 RTG_TYPE=48
 ```
 
+An empty hotkey means no hotkey. Note that Right Alt + Right Amiga is
+also AmigaOS's keyboard stand-in for the right mouse button: while both
+are held Intuition is in menu mode and holds window operations back
+until that ends (seen 31.12.2026 with key events injected through
+amiagent, where MorphSwitch sat in `CloseWindow()` until a right-button
+release was injected). A combination without that pair, such as
+`ctrl f9`, avoids it.
+
 `NATIVE_PORT`/`RTG_PORT` select the Morph4K input (1 = Port A RGBHV,
 3 = HDMI) and `*_TYPE` is the `type` field of the API request; the
 defaults are the requests the Morph4K WebUI itself sends. If a firmware
 update changes them, edit the prefs file rather than rebuild.
 
-Note that an existing prefs file is never overwritten with new
-defaults — delete it if you want the current ones.
+A prefs file from 1.x (keys `PORT_NATIVE_PORT` and so on) is read for
+the keys that still exist and rewritten in the current format the first
+time the installer or MorphSwitchPrefs saves it.
 
 `AUTO` is updated when the checkbox in the window is changed.
 `DEBOUNCE` is the number of seconds the front screen must stay in a new
@@ -94,7 +148,7 @@ the same file.
 
 ## WHDLoad
 
-`S:WHDLoad-Startup`:
+The installer can add these lines; by hand, `S:WHDLoad-Startup`:
 
 ```
 MorphCmd VGA

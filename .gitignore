@@ -1,2 +1,5 @@
 .DS_Store
 *.o
+dist/
+Install/InstallHelper
+Install/mkicons

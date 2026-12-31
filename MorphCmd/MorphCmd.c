@@ -43,7 +43,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static const char verstr[] __attribute__((used)) = "$VER: MorphCmd 2.0 (8.9.2026)";
+static const char verstr[] __attribute__((used)) = "$VER: MorphCmd 2.1 (31.12.2026)";
 
 /* Same defaults as MorphSwitch.h; overridden by MorphSwitch.prefs */
 #define DEF_IP          "192.168.2.6"

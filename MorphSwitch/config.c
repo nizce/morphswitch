@@ -1,10 +1,12 @@
 /*
  * config.c -- key=value prefs in ENV:/ENVARC:MorphSwitch.prefs
  *
- * ENV: is read first (the live copy), then ENVARC:. Saving writes both,
- * which is the usual AmigaOS prefs convention. Missing or unreadable
- * files leave the defaults in place; a missing file is created so the
- * user has something to edit.
+ * ENV: is read first (the live copy), then ENVARC:. Saving writes both
+ * ("Save"), or only ENV: ("Use"), which is the usual AmigaOS prefs
+ * convention. Missing or unreadable files leave the defaults in place;
+ * a missing file is created so the user has something to edit.
+ *
+ * Shared with MorphSwitchPrefs, so the file format has one source.
  */
 
 #include <exec/types.h>
@@ -100,13 +102,29 @@ static BOOL LoadFrom(struct MorphConfig *cfg, const char *path)
     return TRUE;
 }
 
-void Config_Load(struct MorphConfig *cfg)
+/* Returns FALSE when neither file could be read (defaults are in cfg).
+   With `create` the defaults are then written out. */
+BOOL Config_LoadEx(struct MorphConfig *cfg, BOOL create)
 {
+    BOOL found;
+
     Config_Defaults(cfg);
 
-    if (!LoadFrom(cfg, PREFS_ENV) && !LoadFrom(cfg, PREFS_ENVARC))
+    found = LoadFrom(cfg, PREFS_ENV) || LoadFrom(cfg, PREFS_ENVARC);
+    if (!found && create)
         Config_Save(cfg);
 
+    Config_Clamp(cfg);
+    return found;
+}
+
+void Config_Load(struct MorphConfig *cfg)
+{
+    Config_LoadEx(cfg, TRUE);
+}
+
+void Config_Clamp(struct MorphConfig *cfg)
+{
     /* Keep the values within what the rest of the program expects */
     if (cfg->debounce < 0)  cfg->debounce = 0;
     if (cfg->debounce > 60) cfg->debounce = 60;
@@ -134,12 +152,22 @@ static BOOL SaveTo(const char *path, const char *text)
 
 BOOL Config_Save(const struct MorphConfig *cfg)
 {
-    char buf[LINE_LEN * 16];
-    BOOL ok;
+    return Config_SaveEx(cfg, TRUE);
+}
+
+/* archive = TRUE writes ENVARC: and ENV: ("Save"), FALSE only ENV:
+   ("Use": gone after a reboot). */
+BOOL Config_SaveEx(const struct MorphConfig *cfg, BOOL archive)
+{
+    static char buf[LINE_LEN * 16];    /* not on a 4K Workbench stack */
+    BOOL ok = TRUE;
 
     sprintf(buf,
         "; MorphSwitch " MS_VERSTRING " preferences\n"
-        "; Hotkeys use commodities syntax, e.g. \"ralt ramiga f1\".\n"
+        "; Edit with SYS:Prefs/MorphSwitchPrefs, or by hand; a running\n"
+        "; MorphSwitch picks up a change to the ENV: copy at once.\n"
+        "; Hotkeys use commodities syntax, e.g. \"ralt ramiga f1\";\n"
+        ";           an empty value means no hotkey.\n"
         "; DEBOUNCE: seconds the front screen must stay RTG/native before\n"
         ";           the Morph4K input is switched (0 = at once).\n"
         "; TIMEOUT:  seconds to wait for the Morph4K per network step.\n"
@@ -167,7 +195,8 @@ BOOL Config_Save(const struct MorphConfig *cfg)
         (long)cfg->nativePort, (long)cfg->nativeType,
         (long)cfg->rtgPort, (long)cfg->rtgType);
 
-    ok  = SaveTo(PREFS_ENVARC, buf);
+    if (archive)
+        ok = SaveTo(PREFS_ENVARC, buf);
     ok &= SaveTo(PREFS_ENV, buf);
     return ok;
 }

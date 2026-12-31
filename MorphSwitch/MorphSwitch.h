@@ -14,9 +14,10 @@
 #include <devices/timer.h>
 #include <intuition/intuition.h>
 #include <libraries/commodities.h>
+#include <dos/notify.h>
 
-#define MS_VERSTRING    "2.0"
-#define MS_DATE         "8.9.2026"
+#define MS_VERSTRING    "2.1"
+#define MS_DATE         "31.12.2026"
 
 #define CX_NAME         "MorphSwitch"
 #define CX_TITLE        "MorphSwitch " MS_VERSTRING
@@ -25,6 +26,9 @@
 /* Prefs file. ENV: is the live copy, ENVARC: survives a reboot. */
 #define PREFS_ENV       "ENV:MorphSwitch.prefs"
 #define PREFS_ENVARC    "ENVARC:MorphSwitch.prefs"
+
+/* The settings editor; the Install script always puts it here */
+#define PREFS_PROGRAM   "SYS:Prefs/MorphSwitchPrefs"
 
 /* Morph4K API, captured from the WebUI (no public documentation).
    POST /morph/input_select/set with a JSON body {"port":P,"type":T}.
@@ -102,6 +106,7 @@
 #define GID_HK_RTG          7
 #define GID_HK_NATIVE       8
 #define GID_HK_SHOW         9
+#define GID_BTN_PREFS       10
 
 /* An input, either what is on screen or what the Morph4K is showing */
 #define INPUT_UNKNOWN       0
@@ -115,6 +120,16 @@
 #define HTTP_CONNECT        3   /* refused, unreachable or timed out */
 #define HTTP_SEND           4
 #define HTTP_STATUS         5   /* device answered with a non-2xx status */
+#define HTTP_REPLY          6   /* answer is not what a Morph4K sends */
+
+/* What HTTP_GetInfo() reads out of the Morph4K's /firmware-info */
+#define MAX_FW_LEN          48
+struct MorphInfo
+{
+    char    firmware[MAX_FW_LEN];   /* e.g. "fx-framework 4.1.24" */
+    LONG    port;                   /* current input, as in the prefs */
+    LONG    type;                   /* (-1 when the reply lacks it)   */
+};
 
 struct MorphConfig
 {
@@ -142,6 +157,13 @@ struct MorphSwitch
     CxObj               *broker;
     BOOL                 cxActive;      /* FALSE after CXCMD_DISABLE */
 
+    CxObj               *hotkey[3];     /* HK_RTG-1 .. HK_SHOW-1 */
+
+    /* Prefs file notification (ENV:MorphSwitch.prefs) */
+    struct NotifyRequest *notify;
+    LONG                 notifySig;     /* -1 when not allocated */
+    BOOL                 notifyActive;
+
     /* Screen poll timer */
     struct MsgPort      *timerPort;
     struct timerequest  *timerReq;
@@ -156,6 +178,7 @@ struct MorphSwitch
     struct Gadget       *gadMorph;
     struct Gadget       *gadStatus;
     struct Gadget       *gadAuto;
+    struct Gadget       *gadHotkey[3];
     char                 statusText[MAX_STATUS_LEN];
 
     /* Switching state */
@@ -177,11 +200,16 @@ struct MorphSwitch
 /* config.c */
 void    Config_Defaults(struct MorphConfig *cfg);
 void    Config_Load(struct MorphConfig *cfg);
+BOOL    Config_LoadEx(struct MorphConfig *cfg, BOOL create);
 BOOL    Config_Save(const struct MorphConfig *cfg);
+BOOL    Config_SaveEx(const struct MorphConfig *cfg, BOOL archive);
+void    Config_Clamp(struct MorphConfig *cfg);
 
 /* http.c */
 LONG    HTTP_SwitchInput(const struct MorphConfig *cfg, LONG input,
                          char *errbuf, LONG errlen);
+LONG    HTTP_GetInfo(const struct MorphConfig *cfg, struct MorphInfo *info,
+                     char *errbuf, LONG errlen);
 
 /* rtg.c */
 LONG    RTG_FrontScreenInput(void);
@@ -195,5 +223,6 @@ void    GUI_HandleIDCMP(struct MorphSwitch *ms);
 /* main.c */
 void    Switch_Request(struct MorphSwitch *ms, LONG input);
 void    Switch_SetAuto(struct MorphSwitch *ms, BOOL enabled);
+void    Prefs_Launch(struct MorphSwitch *ms);
 
 #endif /* MORPHSWITCH_H */

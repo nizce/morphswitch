@@ -21,7 +21,7 @@
 #include "MorphSwitch.h"
 
 #define MARGIN       8
-#define LABEL_COL    14        /* label width in characters */
+#define LABEL_COL    15        /* label width in characters */
 #define VALUE_COL    26        /* value width in characters */
 
 static const char *InputName(LONG input, BOOL isMorph)
@@ -41,6 +41,7 @@ static void FreeGUI(struct MorphSwitch *ms)
     if (ms->visInfo)   { FreeVisualInfo(ms->visInfo);          ms->visInfo = NULL; }
     if (ms->pubScreen) { UnlockPubScreen(NULL, ms->pubScreen); ms->pubScreen = NULL; }
     ms->gadDisplay = ms->gadMorph = ms->gadStatus = ms->gadAuto = NULL;
+    ms->gadHotkey[0] = ms->gadHotkey[1] = ms->gadHotkey[2] = NULL;
 }
 
 BOOL GUI_Open(struct MorphSwitch *ms)
@@ -125,17 +126,23 @@ BOOL GUI_Open(struct MorphSwitch *ms)
     ng.ng_Flags      = PLACETEXT_LEFT;
     ng.ng_GadgetText = (STRPTR)"HDMI hotkey:";
     ng.ng_GadgetID   = GID_HK_RTG;
-    gad = CreateGadget(TEXT_KIND, gad, &ng, GTTX_Text, (ULONG)ms->cfg.hotkeyRTG, TAG_DONE);
+    gad = ms->gadHotkey[0] = CreateGadget(TEXT_KIND, gad, &ng, GTTX_Text, (ULONG)ms->cfg.hotkeyRTG, TAG_DONE);
 
     ng.ng_TopEdge   += rowH;
     ng.ng_GadgetText = (STRPTR)"Port A hotkey:";
     ng.ng_GadgetID   = GID_HK_NATIVE;
-    gad = CreateGadget(TEXT_KIND, gad, &ng, GTTX_Text, (ULONG)ms->cfg.hotkeyNative, TAG_DONE);
+    gad = ms->gadHotkey[1] = CreateGadget(TEXT_KIND, gad, &ng, GTTX_Text, (ULONG)ms->cfg.hotkeyNative, TAG_DONE);
 
     ng.ng_TopEdge   += rowH;
     ng.ng_GadgetText = (STRPTR)"Window hotkey:";
     ng.ng_GadgetID   = GID_HK_SHOW;
-    gad = CreateGadget(TEXT_KIND, gad, &ng, GTTX_Text, (ULONG)ms->cfg.hotkeyShow, TAG_DONE);
+    gad = ms->gadHotkey[2] = CreateGadget(TEXT_KIND, gad, &ng, GTTX_Text, (ULONG)ms->cfg.hotkeyShow, TAG_DONE);
+
+    ng.ng_TopEdge   += rowH + fontH / 2;
+    ng.ng_Flags      = PLACETEXT_IN;
+    ng.ng_GadgetText = (STRPTR)"Settings...";
+    ng.ng_GadgetID   = GID_BTN_PREFS;
+    gad = CreateGadget(BUTTON_KIND, gad, &ng, TAG_DONE);
 
     if (!gad)
         goto fail;
@@ -184,6 +191,14 @@ void GUI_Update(struct MorphSwitch *ms)
         GTTX_Text, (ULONG)ms->statusText, TAG_DONE);
     GT_SetGadgetAttrs(ms->gadAuto, ms->win, NULL,
         GTCB_Checked, ms->autoEnabled, TAG_DONE);
+
+    /* The hotkeys change when the prefs file is reloaded */
+    GT_SetGadgetAttrs(ms->gadHotkey[0], ms->win, NULL,
+        GTTX_Text, (ULONG)ms->cfg.hotkeyRTG, TAG_DONE);
+    GT_SetGadgetAttrs(ms->gadHotkey[1], ms->win, NULL,
+        GTTX_Text, (ULONG)ms->cfg.hotkeyNative, TAG_DONE);
+    GT_SetGadgetAttrs(ms->gadHotkey[2], ms->win, NULL,
+        GTTX_Text, (ULONG)ms->cfg.hotkeyShow, TAG_DONE);
 }
 
 void GUI_HandleIDCMP(struct MorphSwitch *ms)
@@ -222,6 +237,7 @@ void GUI_HandleIDCMP(struct MorphSwitch *ms)
                     case GID_BTN_RTG:    Switch_Request(ms, INPUT_RTG);    break;
                     case GID_BTN_NATIVE: Switch_Request(ms, INPUT_NATIVE); break;
                     case GID_AUTO:       Switch_SetAuto(ms, checked);      break;
+                    case GID_BTN_PREFS:  Prefs_Launch(ms);                 break;
                 }
                 break;
         }

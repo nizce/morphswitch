@@ -1,0 +1,72 @@
+MorphSwitch 2.1
+===============
+
+Keeps a PixelFX Morph4K upscaler on the right input for an Amiga with a
+graphics card: HDMI while an RTG (Picasso96) screen is in front, the
+analog port while a native chipset screen is.
+
+  MorphSwitch       the commodity that does the switching
+  MorphSwitchPrefs  its settings, with a Test button
+  MorphCmd          Shell command, for WHDLoad scripts
+
+Needs AmigaOS 2.04 or later, a TCP/IP stack (Roadshow, PrismNet, AmiTCP)
+and a Morph4K on the network whose web interface does not ask for a
+password.
+
+
+Installing
+----------
+
+Double-click Install-MorphSwitch. It asks how MorphSwitch should be
+started and for the IP address of the Morph4K, copies the programs and
+offers to open the settings so you can press Test.
+
+The same icon removes everything again ("Remove MorphSwitch").
+
+Installer has to be on the machine; AmigaOS 3.2 has it in SYS:System.
+
+
+Settings
+--------
+
+SYS:Prefs/MorphSwitchPrefs, or the Settings button in the MorphSwitch
+window.
+
+  Morph4K address   IP address of the Morph4K. Test asks the device for
+                    its firmware version and the input it is on.
+  Native screens    the Morph4K input that carries the Amiga's own video
+  RTG screens       the input that carries the graphics card
+                    Try switches the Morph4K to that input right away.
+  Hotkeys           switch by hand, and open the MorphSwitch window.
+                    Commodities syntax, e.g. "ralt ramiga f1"; empty
+                    means no hotkey.
+  Auto-switch       follow the front screen
+  Debounce          seconds a new screen must stay in front before the
+                    Morph4K is switched
+  Timeout           seconds to wait for the Morph4K
+  Repeat sends      how often each request is sent (the Morph4K has been
+                    seen to ignore one)
+  Reassert          seconds between re-sending the wanted input, in case
+                    something else changed it; 0 = never
+
+Save keeps the settings, Use applies them until the next reboot. A
+running MorphSwitch picks up the change at once.
+
+The settings are the text file ENVARC:MorphSwitch.prefs.
+
+
+WHDLoad
+-------
+
+A WHDLoad game takes over the machine, so MorphSwitch cannot see it.
+The installer can add these lines for you:
+
+  S:WHDLoad-Startup    C:MorphCmd VGA
+  S:WHDLoad-Cleanup    C:MorphCmd HDMI RETRIES 15 DELAY 1
+
+WHDLoad runs the two scripts when S:WHDLoad.prefs has
+
+  ExecuteStartup=Execute S:WHDLoad-Startup
+  ExecuteCleanup=Execute S:WHDLoad-Cleanup
+
+MorphCmd HDMI|VGA [IP <addr>] [RETRIES <n>] [DELAY <secs>] [VERBOSE]
