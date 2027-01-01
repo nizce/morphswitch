@@ -13,6 +13,12 @@ the Morph4K's Port A.
 * **MorphCmd** — a CLI tool for WHDLoad scripts, where MorphSwitch cannot
   see what is happening.
 
+![MorphSwitchPrefs, the settings window](docs/prefs.png)
+![The MorphSwitch status window](docs/status.png)
+
+A ready-made archive is on the
+[releases page](https://github.com/nizce/morphswitch/releases).
+
 ## Layout
 
 * `MorphSwitch/`, `MorphCmd/`, `MorphPrefs/` — the sources and the
