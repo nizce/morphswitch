@@ -49,7 +49,7 @@ mkdir -p "$D/MorphSwitch"
 cp "$HERE/MorphSwitch/MorphSwitch" "$HERE/MorphCmd/MorphCmd" \
    "$HERE/MorphPrefs/MorphSwitchPrefs" "$HERE/Install/InstallHelper" \
    "$HERE/Install/Install-MorphSwitch" "$HERE/Install/ReadMe" \
-   "$HERE/Install/MorphSwitch.guide" "$D/MorphSwitch/"
+   "$HERE/Install/MorphSwitch.guide" "$HERE/LICENSE" "$D/MorphSwitch/"
 for i in MorphSwitch MorphSwitchPrefs Install-MorphSwitch ReadMe MorphSwitch.guide; do
   cp "$HERE/Install/icons/$i.info" "$D/MorphSwitch/"
 done

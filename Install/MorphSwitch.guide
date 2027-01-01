@@ -53,6 +53,10 @@
     turned on a login for the web interface of the Morph4K, turn it
     off, or MorphSwitch cannot switch.
 
+    Without a login anyone on the same network can control the
+    Morph4K. Keep it on a network you trust, and do not make its web
+    interface reachable from the internet.
+
   - Give it an address that stays the same, for instance with a fixed
     lease in your router. MorphSwitch stores the IP address, not a
     name.

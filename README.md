@@ -30,9 +30,13 @@ the Morph4K's Port A.
   were changed.
 * `original/` — the 1.x sources that were reviewed, with the context
   notes written for that review. Historical, not built.
-* `P96Develop.lha` — the Picasso96 developer archive (headers, FD
-  files, autodocs) that the review was checked against. Reference
-  only; the crosstools image ships its own copy of the headers.
+* The Picasso96 developer files (headers, FD files, autodocs) the
+  review was checked against are not in this repository; they are at
+  https://wiki.icomp.de/wiki/P96, and the crosstools image ships its
+  own copy of the headers.
+* `LICENSE` — MIT. The programs come without any warranty; the
+  installer edits startup scripts (with a backup first), see "Install"
+  for what has been tested.
 
 ## Build
 
