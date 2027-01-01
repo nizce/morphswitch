@@ -43,7 +43,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static const char verstr[] __attribute__((used)) = "$VER: MorphCmd 2.1 (31.12.2026)";
+static const char verstr[] __attribute__((used)) = "$VER: MorphCmd 2.2 (1.1.2027)";
 
 /* Same defaults as MorphSwitch.h; overridden by MorphSwitch.prefs */
 #define DEF_IP          "192.168.2.6"
@@ -58,6 +58,7 @@ static const char verstr[] __attribute__((used)) = "$VER: MorphCmd 2.1 (31.12.20
 
 #define MORPH_HTTP_PORT 80
 #define MORPH_ENDPOINT  "/morph/input_select/set"
+#define HOLD_FILE       "ENV:MorphSwitch.hold"     /* see MorphSwitch.h */
 
 #define TEMPLATE        "INPUT/A,IP/K,RETRIES/N/K,DELAY/N/K,VERBOSE/S"
 enum { ARG_INPUT, ARG_IP, ARG_RETRIES, ARG_DELAY, ARG_VERBOSE, ARG_COUNT };
@@ -373,6 +374,22 @@ int main(void)
 
     if (retries < 1) retries = 1;
     if (delay < 0)   delay   = 0;
+
+    /* Tell a running MorphSwitch to keep its hands off for a while
+       (HOLD_FILE in MorphSwitch.h): before the request, so that its
+       periodic re-assert cannot undo a switch to the native input in
+       the seconds before WHDLoad stops the OS. HDMI ends the hold. */
+    if (toRTG)
+        DeleteFile((CONST_STRPTR)HOLD_FILE);
+    else
+    {
+        BPTR fh = Open((CONST_STRPTR)HOLD_FILE, MODE_NEWFILE);
+        if (fh)
+        {
+            Write(fh, (APTR)"1\n", 2);
+            Close(fh);
+        }
+    }
 
     for (attempt = 1; attempt <= retries; attempt++)
     {

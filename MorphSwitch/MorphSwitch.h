@@ -16,8 +16,8 @@
 #include <libraries/commodities.h>
 #include <dos/notify.h>
 
-#define MS_VERSTRING    "2.1"
-#define MS_DATE         "31.12.2026"
+#define MS_VERSTRING    "2.2"
+#define MS_DATE         "1.1.2027"
 
 #define CX_NAME         "MorphSwitch"
 #define CX_TITLE        "MorphSwitch " MS_VERSTRING
@@ -26,6 +26,14 @@
 /* Prefs file. ENV: is the live copy, ENVARC: survives a reboot. */
 #define PREFS_ENV       "ENV:MorphSwitch.prefs"
 #define PREFS_ENVARC    "ENVARC:MorphSwitch.prefs"
+
+/* MorphCmd VGA writes this file and MorphCmd HDMI deletes it. While it
+   is younger than HOLD_SECONDS MorphSwitch sends nothing by itself:
+   a WHDLoad startup script switches to the native input a few seconds
+   before WHDLoad stops the OS, and a re-assert of HDMI in that gap
+   would leave the game on the wrong input with nobody left to fix it. */
+#define HOLD_FILE       "ENV:MorphSwitch.hold"
+#define HOLD_SECONDS    20
 
 /* The settings editor; the Install script always puts it here */
 #define PREFS_PROGRAM   "SYS:Prefs/MorphSwitchPrefs"

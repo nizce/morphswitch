@@ -329,6 +329,50 @@ static void TrySwitch(struct MorphSwitch *ms)
     GUI_Update(ms);
 }
 
+/* Has MorphCmd asked us to keep quiet? See HOLD_FILE. An old file is
+   removed, so a MorphCmd VGA typed by hand only holds for a while. */
+static BOOL HoldActive(void)
+{
+    struct FileInfoBlock *fib;
+    struct DateStamp      now;
+    BPTR                  lock;
+    LONG                  age = -1;
+
+    lock = Lock((CONST_STRPTR)HOLD_FILE, ACCESS_READ);
+    if (!lock)
+        return FALSE;
+    fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+    if (fib)
+    {
+        if (Examine(lock, fib))
+        {
+            DateStamp(&now);
+            age = (now.ds_Days   - fib->fib_Date.ds_Days)   * 86400
+                + (now.ds_Minute - fib->fib_Date.ds_Minute) * 60
+                + (now.ds_Tick   - fib->fib_Date.ds_Tick)   / TICKS_PER_SECOND;
+        }
+        FreeDosObject(DOS_FIB, fib);
+    }
+    UnLock(lock);
+    if (age >= 0 && age < HOLD_SECONDS)
+        return TRUE;
+    DeleteFile((CONST_STRPTR)HOLD_FILE);
+    return FALSE;
+}
+
+/* A switch MorphSwitch makes by itself: following the display, a retry
+   or the periodic re-assert */
+static void AutoSwitch(struct MorphSwitch *ms)
+{
+    if (HoldActive())
+    {
+        strcpy(ms->statusText, "Waiting: MorphCmd set the input");
+        GUI_Update(ms);
+        return;
+    }
+    TrySwitch(ms);
+}
+
 static void Want(struct MorphSwitch *ms, LONG input)
 {
     ms->wanted         = input;
@@ -339,6 +383,7 @@ static void Want(struct MorphSwitch *ms, LONG input)
 /* Hotkey or button: always obeyed, regardless of auto-switch */
 void Switch_Request(struct MorphSwitch *ms, LONG input)
 {
+    DeleteFile((CONST_STRPTR)HOLD_FILE);
     Want(ms, input);
     TrySwitch(ms);
 }
@@ -350,7 +395,7 @@ static void FollowDisplay(struct MorphSwitch *ms)
         return;
     Want(ms, ms->display);
     if (ms->current != ms->wanted)
-        TrySwitch(ms);
+        AutoSwitch(ms);
 }
 
 void Switch_SetAuto(struct MorphSwitch *ms, BOOL enabled)
@@ -408,7 +453,7 @@ static void Poll(struct MorphSwitch *ms)
         if (ms->retryCountdown > 0)
             ms->retryCountdown--;
         else
-            TrySwitch(ms);
+            AutoSwitch(ms);
         return;
     }
 
@@ -422,7 +467,7 @@ static void Poll(struct MorphSwitch *ms)
         if (--ms->reassertCountdown <= 0)
         {
             ms->reassertCountdown = ms->reassertPolls;
-            TrySwitch(ms);
+            AutoSwitch(ms);
         }
     }
 }

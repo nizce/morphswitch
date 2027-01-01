@@ -1,4 +1,4 @@
-; $VER: Install-MorphSwitch 2.1 (31.12.2026)
+; $VER: Install-MorphSwitch 2.2 (1.1.2027)
 ;
 ; Installer script for MorphSwitch, MorphCmd and MorphSwitchPrefs.
 ; Written for the Installer that comes with AmigaOS 3.2 (47.19, in
@@ -22,7 +22,7 @@
 ; Texts
 
 (set #t-welcome
-  (cat "MorphSwitch 2.1\n\n"
+  (cat "MorphSwitch 2.2\n\n"
        "Keeps a Morph4K upscaler on the right input for RTG and native "
        "screens. This installs or removes it."))
 

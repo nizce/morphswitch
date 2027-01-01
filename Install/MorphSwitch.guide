@@ -1,11 +1,11 @@
 @database MorphSwitch.guide
-@$VER: MorphSwitch.guide 2.1 (31.12.2026)
+@$VER: MorphSwitch.guide 2.2 (1.1.2027)
 @author "MorphSwitch"
 @index MAIN
 
-@node MAIN "MorphSwitch 2.1"
+@node MAIN "MorphSwitch 2.2"
 
-  @{b}MorphSwitch 2.1@{ub}
+  @{b}MorphSwitch 2.2@{ub}
 
   Keeps a PixelFX Morph4K upscaler on the right input for an Amiga with
   a graphics card: HDMI while an RTG screen is in front, the analog port
@@ -212,6 +212,10 @@
   The retries in the Cleanup line are there because the TCP/IP stack
   may not be back yet at the moment the game has ended.
 
+  MorphCmd VGA also tells MorphSwitch to send nothing by itself for the
+  next 20 seconds, so that it cannot switch back to HDMI in the moment
+  before the game takes over. MorphCmd HDMI ends that.
+
 @endnode
 
 @node MORPHCMD "MorphCmd"
@@ -236,6 +240,10 @@
   stops a WHDLoad script; use VERBOSE to see whether it worked.
 
       MorphCmd HDMI VERBOSE
+
+  After MorphCmd VGA a running MorphSwitch leaves the Morph4K alone for
+  20 seconds, or until MorphCmd HDMI, a hotkey or a button in its
+  window; then it follows the front screen again.
 
 @endnode
 

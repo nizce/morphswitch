@@ -1,4 +1,4 @@
-# MorphSwitch 2.1 / MorphCmd 2.1
+# MorphSwitch 2.2 / MorphCmd 2.2
 
 AmigaOS programs that keep a Morph4K upscaler on the right input for an
 Amiga with a Z3660 (Picasso96 RTG over HDMI) and native chipset video on
@@ -48,7 +48,7 @@ Amiga and copy the five `.info` files back.
 
 ## Install
 
-Copy `dist/MorphSwitch-2.1.lha` to the Amiga, unpack it (`lha x`) and
+Copy `dist/MorphSwitch-2.2.lha` to the Amiga, unpack it (`lha x`) and
 double-click **Install-MorphSwitch** in the `MorphSwitch` drawer. It needs
 Installer, which AmigaOS 3.2 has in `SYS:System`.
 
@@ -174,6 +174,20 @@ Network failures always return RC 0; only bad arguments return an error.
 
 Template: `INPUT/A,IP/K,RETRIES/N/K,DELAY/N/K,VERBOSE/S` — INPUT is
 `HDMI`/`RTG` or `VGA`/`NATIVE`/`RGB`/`PORTA`.
+
+### MorphCmd and the re-assert (2.2)
+
+MorphSwitch re-sends its wanted input every `REASSERT` seconds. Seen
+1.1.2027 with Nebulus 2: the re-send of HDMI fell in the second after
+`MorphCmd VGA` in `S:WHDLoad-Startup` and before WHDLoad stopped the OS,
+and the game ran with the Morph4K on HDMI. Since 2.2 `MorphCmd VGA`
+writes `ENV:MorphSwitch.hold` before it sends, and MorphSwitch sends
+nothing by itself while that file is younger than 20 seconds.
+`MorphCmd HDMI`, a hotkey or a button in the window ends the hold.
+
+Tested 1.1.2027 on the A4000TX with `REASSERT=1` as the worst case:
+Port A for the whole game (55 s), HDMI the second it was quit; a
+`MorphCmd VGA` typed in a Shell was undone after exactly 20 s.
 
 ## Exchange
 
