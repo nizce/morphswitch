@@ -28,8 +28,6 @@ the Morph4K's Port A.
   macOS if it is not running) and packs `dist/MorphSwitch-<version>.lha`.
 * `REVIEW.md` — what was found in the original code and why things
   were changed.
-* `original/` — the 1.x sources that were reviewed, with the context
-  notes written for that review. Historical, not built.
 * The Picasso96 developer files (headers, FD files, autodocs) the
   review was checked against are not in this repository; they are at
   https://wiki.icomp.de/wiki/P96, and the crosstools image ships its
